@@ -3,6 +3,7 @@ package br.edu.fatecpg.reviu.controllers;
 import br.edu.fatecpg.reviu.domain.user.Friendship;
 import br.edu.fatecpg.reviu.domain.user.User;
 import br.edu.fatecpg.reviu.domain.user.UserBlock;
+import br.edu.fatecpg.reviu.dto.responses.UploadResponseDTO;
 import br.edu.fatecpg.reviu.repositories.DeckShareRequestRepository;
 import br.edu.fatecpg.reviu.domain.user.UserOnboarding;
 import br.edu.fatecpg.reviu.dto.requests.ChangePasswordDTO;
@@ -15,18 +16,25 @@ import br.edu.fatecpg.reviu.repositories.FriendshipRepository;
 import br.edu.fatecpg.reviu.repositories.UserOnboardingRepository;
 import br.edu.fatecpg.reviu.repositories.UserRepository;
 import br.edu.fatecpg.reviu.repositories.UserBlockRepository;
+import br.edu.fatecpg.reviu.services.UploadService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +67,8 @@ public class UserController {
 
     @Autowired
     private DeckShareRequestRepository deckShareRequestRepository;
+    @Autowired
+    private UploadService uploadService;
 
     @PutMapping("/change-password")
     @Operation(
@@ -108,6 +118,55 @@ public class UserController {
                 .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
 
         return ResponseEntity.ok(new UserResponseDTO(user));
+    }
+
+    @PutMapping("/set-profile-image")
+    @Operation(
+            summary = "Atualiza a imagem de perfil do usuário",
+            description = "Permite que o usuário autenticado atualize sua imagem de perfil."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Imagem de perfil atualizada com sucesso"),
+            @ApiResponse(responseCode = "400", description = "URL da imagem inválida"),
+            @ApiResponse(responseCode = "404", description = "Usuário não encontrado")
+    })
+    public ResponseEntity<?> setProfileImage(@RequestParam String imageUrl) {
+        User userPrincipal = (User) SecurityContextHolder.getContext()
+                .getAuthentication().getPrincipal();
+
+        User user = userRepository.findByEmail(userPrincipal.getEmail())
+                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+
+        user.setProfileImageUrl(imageUrl);
+        userRepository.save(user);
+
+        return ResponseEntity.ok("Imagem de perfil atualizada com sucesso!");
+    }
+
+    @PostMapping(value = "/upload-profile-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(
+            summary = "Faz upload da imagem de perfil do usuário",
+            description = "Permite que o usuário autenticado faça upload de uma nova imagem de perfil."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Imagem de perfil enviada com sucesso"),
+            @ApiResponse(responseCode = "400", description = "Erro ao enviar a imagem"),
+            @ApiResponse(responseCode = "404", description = "Usuário não encontrado")
+    })
+    public ResponseEntity<UploadResponseDTO> uploadProfileImage(
+            @Parameter(
+                    name = "file",
+                    description = "Imagem ou áudio a enviar",
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                            schema = @Schema(type = "string", format = "binary")
+                    )
+            )
+            @RequestPart("file") MultipartFile file
+    ) throws IOException {
+        String url = uploadService.uploadFile(file);
+        return ResponseEntity.ok(new UploadResponseDTO(url));
     }
 
     @PutMapping("/timezone")
